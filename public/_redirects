@@ -1,0 +1,1 @@
+# SPA fallback is wrangler not_found_handling. Keep this file non-empty so Cloudflare replaces any old catch-all _redirects asset.
