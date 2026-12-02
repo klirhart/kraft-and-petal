@@ -1,0 +1,9 @@
+# Cloudflare Workers static hosting for the Vite shop.
+# Used by the dashboard "Deploy command" / "Preview command" (npx wrangler …).
+name = "kraft-and-petal"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./dist"
+# React Router paths like /shop must fall back to index.html.
+not_found_handling = "single-page-application"
