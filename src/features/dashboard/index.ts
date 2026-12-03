@@ -1,5 +1,6 @@
 export { notifyDashboardChanged, useDashboardCounts, type DashboardCounts } from './dashboardData'
 export { InventoryManager } from './InventoryManager'
+export { MessagesManager } from './MessagesManager'
 export { OrdersManager } from './OrdersManager'
 export { Overview } from './Overview'
 export { ProductsManager } from './ProductsManager'

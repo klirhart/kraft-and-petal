@@ -1,5 +1,8 @@
 import type {
   Category,
+  ChatConversation,
+  ChatMessage,
+  ChatSettings,
   Credentials,
   Order,
   OrderStatus,
@@ -60,5 +63,34 @@ export interface DataSource {
     uploadProductImage(file: File): Promise<string>
     listOrders(): Promise<Order[]>
     updateOrderStatus(id: string, status: OrderStatus): Promise<void>
+  }
+  chat: {
+    getSettings(): Promise<ChatSettings>
+    setAdminOnline(online: boolean): Promise<ChatSettings>
+    getOrCreateMine(orderId?: string | null): Promise<ChatConversation>
+    startGuest(input: { name: string; email: string; guestKey: string }): Promise<ChatConversation>
+    listMineMessages(conversationId: string, guestKey?: string | null): Promise<ChatMessage[]>
+    sendMessage(input: {
+      conversationId: string
+      body: string
+      asAdmin?: boolean
+      guestKey?: string | null
+    }): Promise<ChatMessage>
+    requestHuman(conversationId: string, guestKey?: string | null): Promise<ChatConversation>
+    markRead(conversationId: string, asAdmin: boolean, guestKey?: string | null): Promise<void>
+    setStatus(conversationId: string, status: ChatConversation['status']): Promise<ChatConversation>
+    listConversations(): Promise<ChatConversation[]>
+    /** Subscribe to conversation + message changes. Returns unsubscribe. */
+    subscribe(
+      conversationId: string,
+      listener: () => void,
+      guestKey?: string | null,
+    ): () => void
+    subscribeInbox(listener: () => void): () => void
+    /**
+     * Asks the server (or sample mock) for an AI reply when rules allow.
+     * Resolves null when the AI should stay silent.
+     */
+    requestAiFallback(conversationId: string, guestKey?: string | null): Promise<ChatMessage | null>
   }
 }

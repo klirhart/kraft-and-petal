@@ -36,6 +36,10 @@ export default function PrivacyPage() {
               If you accept analytics cookies, anonymous page-view data so we can see which pages are
               used.
             </li>
+            <li>
+              Live chat messages you send through the shop chat, including your name and email when
+              you chat as a guest. Messages are stored so the shop team can reply.
+            </li>
           </ul>
         </section>
 
@@ -44,6 +48,13 @@ export default function PrivacyPage() {
           <p className="type-body">
             We use your details to create your account, fulfil and deliver orders, answer questions
             you send us, and keep the shop secure. We do not sell your information.
+          </p>
+          <p className="type-body">
+            When the shop team is away or outside opening hours, an automated AI assistant may reply
+            to some chat messages using only shop hours, delivery information, product names and our
+            published FAQs. It does not invent prices or policies. You can ask to talk to a human at
+            any time; those chats are flagged for staff. Chat transcripts are kept with our database
+            provider so we can support you.
           </p>
         </section>
 

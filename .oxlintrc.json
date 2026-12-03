@@ -57,10 +57,20 @@
     },
     {
       "files": [
+        "api/**"
+      ],
+      "rules": {
+        "no-restricted-imports": "off",
+        "no-control-regex": "off"
+      }
+    },
+    {
+      "files": [
         "scripts/**"
       ],
       "rules": {
-        "no-console": "off"
+        "no-console": "off",
+        "no-unused-vars": "off"
       }
     }
   ]

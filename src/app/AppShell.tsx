@@ -4,6 +4,7 @@ import { Footer, Header, PageContainer, type AccountState } from '@/components/l
 import { ErrorState, LoadingState, Skeleton, ToastViewport, useToast } from '@/components/ui'
 import { signInHref, useAuth } from '@/features/auth'
 import { CartDrawer, useCart } from '@/features/cart'
+import { ChatWidget } from '@/features/chat'
 import { ProductImage } from '@/features/catalog'
 import { useRouteFocus } from '@/hooks/useRouteFocus'
 import { dataMode } from '@/lib/data'
@@ -109,6 +110,7 @@ export function StorefrontFrame({ children }: { children: ReactNode }) {
       <ToastViewport />
       <Footer sampleData={dataMode === 'sample'} />
       <CartDrawer renderImage={renderCartImage} />
+      <ChatWidget />
     </>
   )
 }

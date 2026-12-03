@@ -11,10 +11,12 @@ export interface AdminNavProps {
   ordersToConfirm: number | null
   /** Products at or under the low-stock threshold. Null while loading or failed. */
   lowStock: number | null
+  /** Unread purchaser chat messages. Null while loading or failed. */
+  unreadMessages: number | null
   onSignOut: () => void
 }
 
-function adminItems({ ordersToConfirm, lowStock }: AdminNavProps): NavItem[] {
+function adminItems({ ordersToConfirm, lowStock, unreadMessages }: AdminNavProps): NavItem[] {
   return [
     { to: '/admin', label: 'Overview', icon: 'dashboard', end: true },
     { to: '/admin/products', label: 'Products', icon: 'package' },
@@ -29,6 +31,14 @@ function adminItems({ ordersToConfirm, lowStock }: AdminNavProps): NavItem[] {
       label: 'Inventory',
       icon: 'boxes',
       count: lowStock ? { value: lowStock, description: `${lowStock} low on stock` } : undefined,
+    },
+    {
+      to: '/admin/messages',
+      label: 'Messages',
+      icon: 'message',
+      count: unreadMessages
+        ? { value: unreadMessages, description: `${unreadMessages} unread messages` }
+        : undefined,
     },
   ]
 }

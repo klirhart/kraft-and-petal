@@ -141,3 +141,39 @@ export interface ProductFilter {
   categorySlug?: string
   limit?: number
 }
+
+export type ChatConversationStatus = 'open' | 'waiting_admin' | 'closed'
+export type ChatSenderType = 'customer' | 'admin' | 'ai'
+
+export interface ChatConversation {
+  id: string
+  created_at: string
+  customer_id: string | null
+  guest_name: string | null
+  guest_email: string | null
+  status: ChatConversationStatus
+  assigned_to: string | null
+  last_message_at: string
+  unread_admin: number
+  unread_customer: number
+  order_id: string | null
+  human_requested: boolean
+  ai_paused: boolean
+  /** Present for admin list views. */
+  customer_name?: string | null
+}
+
+export interface ChatMessage {
+  id: string
+  created_at: string
+  conversation_id: string
+  sender_type: ChatSenderType
+  sender_id: string | null
+  body: string
+  read_at: string | null
+}
+
+export interface ChatSettings {
+  admin_online: boolean
+  updated_at: string
+}

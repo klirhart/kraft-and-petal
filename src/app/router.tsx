@@ -25,6 +25,7 @@ const AdminOverviewPage = lazy(() => import('@/pages/AdminOverviewPage'))
 const AdminProductsPage = lazy(() => import('@/pages/AdminProductsPage'))
 const AdminOrdersPage = lazy(() => import('@/pages/AdminOrdersPage'))
 const AdminInventoryPage = lazy(() => import('@/pages/AdminInventoryPage'))
+const AdminMessagesPage = lazy(() => import('@/pages/AdminMessagesPage'))
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'))
 
 export function AppRoutes() {
@@ -69,6 +70,7 @@ export function AppRoutes() {
           <Route path="products" element={<AdminProductsPage />} />
           <Route path="orders" element={<AdminOrdersPage />} />
           <Route path="inventory" element={<AdminInventoryPage />} />
+          <Route path="messages" element={<AdminMessagesPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

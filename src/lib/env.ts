@@ -13,6 +13,11 @@ function clean(value: string | undefined): string {
 
 export const supabaseUrl = clean(import.meta.env.VITE_SUPABASE_URL)
 export const supabaseAnonKey = clean(import.meta.env.VITE_SUPABASE_ANON_KEY)
+/**
+ * Optional public origin of the Vercel (or other) host that serves `/api/ai-reply`.
+ * Not a secret — never put AI keys here. Leave empty to call same-origin `/api/ai-reply`.
+ */
+export const aiReplyUrl = clean(import.meta.env.VITE_AI_REPLY_URL)
 
 /** With either value missing the app runs on local sample data. */
 export const isSupabaseConfigured = supabaseUrl !== '' && supabaseAnonKey !== ''

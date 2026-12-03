@@ -2,9 +2,9 @@
 
 The online shop for Kraft & Petal, a small handmade flower shop: a storefront for customers and a dashboard for the people who run the shop.
 
-- **Storefront:** home, shop with category filter, product pages, cart, checkout, order history, about, contact, privacy, terms, sign in and sign up.
-- **Dashboard** (`/admin`): overview, products, orders and stock, for operators only.
-- **Stack:** React, Vite and TypeScript in the browser; Supabase (Postgres, Auth, Storage) behind it; Cloudflare Pages for hosting. Everything runs on free plans.
+- **Storefront:** home, shop with category filter, product pages, cart, checkout, order history, about, contact, privacy, terms, sign in and sign up, plus a floating live chat bubble.
+- **Dashboard** (`/admin`): overview, products, orders, stock and **Messages**, for operators only.
+- **Stack:** React, Vite and TypeScript in the browser; Supabase (Postgres, Auth, Storage, Realtime) behind it; Cloudflare for the static shop; Vercel serverless for the AI reply function. Everything runs on free plans.
 
 With no configuration the app runs on **sample data kept in your browser**, so you can try every screen without a backend. Give it a Supabase URL and anon key and it uses the real database instead. No component changes between the two.
 
@@ -16,6 +16,7 @@ With no configuration the app runs on **sample data kept in your browser**, so y
 - [Checks](#checks)
 - [How the code is laid out](#how-the-code-is-laid-out)
 - [Connect Supabase](#connect-supabase)
+- [Live chat](#live-chat)
 - [Deploy to Cloudflare Pages](#deploy-to-cloudflare-pages)
 - [Backups](#backups)
 - [Free-tier upkeep](#free-tier-upkeep)
@@ -74,14 +75,17 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every pull request and 
 src/
   app/          routes, guards, shells, error boundary
   components/   ui (Button, Input, Card, Modal, Toast, ...), layout, illustrations
-  features/     auth, cart, catalog, checkout, dashboard, orders
+  features/     auth, cart, catalog, checkout, chat, dashboard, orders
+  content/      editable chat FAQs for the AI assistant
   hooks/
   lib/          all data access, config, formatters, validators
   pages/        one file per route
   styles/       tokens.css (every color, size and space), global.css
   types/
+api/            Vercel serverless AI reply (`/api/ai-reply`)
+docs/           setup notes (including live chat)
 supabase/
-  migrations/   schema, access rules, picture storage
+  migrations/   schema, access rules, picture storage, chat
   seed.sql      sample catalogue (generated)
 scripts/        backup, seed generator, secret scan
 tests/          unit, a11y, database, e2e
@@ -110,6 +114,7 @@ Open the SQL editor and run each file in `supabase/migrations/`, oldest first:
 1. `20261110000100_schema.sql`: tables and checks. Prices are whole cents. Every picture needs a description.
 2. `20261110000200_access_rules.sql`: Row Level Security on every table, the `place_order` function, and the triggers.
 3. `20261110000300_product_image_storage.sql`: the public `product-images` bucket, which only operators can write to.
+4. `20261203000100_chat.sql`: live chat tables, RLS, guest RPCs and Realtime publication.
 
 Or, with `psql` and the connection string from Project settings > Database:
 
@@ -151,11 +156,33 @@ For local use, copy `.env.example` to `.env.local` and fill in the two values fr
 ```
 VITE_SUPABASE_URL=
 VITE_SUPABASE_ANON_KEY=
+VITE_AI_REPLY_URL=
 ```
 
-Both are public by design and are the only configuration the browser ever receives. With either one empty, the app runs on sample data.
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are public by design. `VITE_AI_REPLY_URL` is the public Vercel origin for `/api/ai-reply` (optional). No AI keys belong in these variables. With either Supabase value empty, the app runs on sample data.
 
 In Supabase, under Authentication > URL configuration, set the Site URL to your shop's address. If email confirmation is on, new customers must follow the link in their email before they can sign in; the app tells them so.
+
+## Live chat
+
+Purchasers (and guests who enter a name and email) use the floating bubble on the storefront. Operators use **Admin → Messages**, with an Online / Away toggle. AI replies only from the Vercel function `api/ai-reply.ts`, and only when staff are Away, outside shop hours, or silent for `AI_FALLBACK_MINUTES` (default 3). AI messages are labelled **AI assistant**. **Talk to a human** flags the thread and pauses AI.
+
+Full step-by-step SQL, Vercel env vars, free-tier limits and a two-browser test plan: [docs/live-chat-setup.md](docs/live-chat-setup.md).
+
+### Quick local check (sample data)
+
+1. `npm run dev` → open the shop → open the chat bubble → start as guest or as Maya.
+2. Ask about hours; with admin Away (default in sample), the mock AI replies after a short wait.
+3. Sign in as Olive → **Messages** → set Online, reply, close the thread.
+
+### Files added or changed for chat
+
+- `supabase/migrations/20261203000100_chat.sql`
+- `api/ai-reply.ts`, `vercel.json`
+- `src/features/chat/*`, `src/content/chat-faqs.ts`
+- `src/features/dashboard/MessagesManager.tsx`, `src/pages/AdminMessagesPage.tsx`
+- Data layer chat methods in `src/lib/data/**`, types in `src/types`
+- Wired in `AppShell`, `AdminNav`, `router`, privacy copy, `.env.example`, this README, `docs/live-chat-setup.md`
 
 ## Deploy to Cloudflare
 
@@ -165,7 +192,7 @@ The shop is a static Vite site. Cloudflare’s newer **Create an app** form asks
 
 1. Create an app connected to this Git repository.
 2. Project name: `kraft-and-petal`.
-3. **Build command:** `npm run build`
+3. **Build command:** `npm run build` (also rewrites `dist/_redirects` so Cloudflare cannot keep a stale catch-all asset)
 4. **Deploy command:** `npx wrangler deploy`
 5. **Preview command:** `npx wrangler preview`
 6. Leave **Protect with Cloudflare Access** off (so customers can open the shop).
@@ -177,7 +204,7 @@ The shop is a static Vite site. Cloudflare’s newer **Create an app** form asks
 
 1. In Cloudflare, open **Workers & Pages** → **Create** → **Pages** → connect the Git repository.
 2. Production branch: `main`. Build command: `npm run build`. Output folder: `dist`.
-3. Under Settings > Environment variables, in the **Production** environment only, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. Under Settings > Environment variables, in the **Production** environment only, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and optionally `VITE_AI_REPLY_URL`.
 4. Leave the **Preview** environment without them. Pull-request previews then run on sample data, so a test order never reaches the live database.
 5. Add your custom domain and turn on "Always Use HTTPS". Cloudflare also serves HSTS from `_headers`.
 6. Replace `SHOP_CONFIG.siteUrl` in `src/lib/config.ts` and the matching hosts in `public/sitemap.xml` and `public/robots.txt` with your live origin.
@@ -304,7 +331,7 @@ Headings use Fraunces and everything else uses Figtree. Both are variable fonts 
 
 ## Secrets
 
-- The browser may receive exactly two values: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Both are public. Row Level Security in the database is what protects the data.
+- The browser may receive only `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and optional `VITE_AI_REPLY_URL`. All are public. Row Level Security in the database is what protects the data. AI keys stay on the server.
 - Anything with a `VITE_` prefix is copied into the built site. Never give that prefix to a service role key, a database password, a payment secret or the backup passphrase.
 - Server-side secrets live only in GitHub Actions secrets or in a provider's own settings. `.env.example` lists names, never values. `.env` files are ignored by Git.
 - Tests fail if the app reads any other variable, and CI scans both the built site and the Git history for anything shaped like a secret.

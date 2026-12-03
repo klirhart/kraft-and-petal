@@ -22,11 +22,16 @@ export interface DashboardCounts {
   /** Null while loading, and when the count could not be loaded. */
   ordersToConfirm: number | null
   lowStock: number | null
+  unreadMessages: number | null
 }
 
 /** Counts for the sidebar badges. A failed count shows no badge; the links still work. */
 export function useDashboardCounts(): DashboardCounts {
-  const [counts, setCounts] = useState<DashboardCounts>({ ordersToConfirm: null, lowStock: null })
+  const [counts, setCounts] = useState<DashboardCounts>({
+    ordersToConfirm: null,
+    lowStock: null,
+    unreadMessages: null,
+  })
 
   useEffect(() => {
     let active = true
@@ -39,12 +44,23 @@ export function useDashboardCounts(): DashboardCounts {
         (products) => active && setCounts((current) => ({ ...current, lowStock: products.filter(isLowStock).length })),
         () => active && setCounts((current) => ({ ...current, lowStock: null })),
       )
+      data.chat.listConversations().then(
+        (rows) =>
+          active &&
+          setCounts((current) => ({
+            ...current,
+            unreadMessages: rows.reduce((sum, row) => sum + row.unread_admin, 0),
+          })),
+        () => active && setCounts((current) => ({ ...current, unreadMessages: null })),
+      )
     }
     load()
     listeners.add(load)
+    const unsubscribe = data.chat.subscribeInbox(() => load())
     return () => {
       active = false
       listeners.delete(load)
+      unsubscribe()
     }
   }, [])
 

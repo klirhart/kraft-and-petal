@@ -376,6 +376,7 @@ describe('operator routes', () => {
     ['/admin/products', 'Products', 'Products'],
     ['/admin/orders', 'Orders', 'Orders'],
     ['/admin/inventory', 'Inventory', 'Inventory'],
+    ['/admin/messages', 'Messages', 'Messages'],
   ])('%s is accessible', async (path, heading, title) => {
     renderApp(path)
     await pageHeading(heading)

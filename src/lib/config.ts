@@ -4,6 +4,8 @@
  * Prices are Philippine pesos (PHP). Changing locale / currency here
  * re-formats every price and date across the shop and dashboard.
  */
+import { aiReplyUrl } from '@/lib/env'
+
 export const SHOP_CONFIG = {
   name: 'Kraft & Petal',
   locale: 'en-PH',
@@ -20,6 +22,13 @@ export const SHOP_CONFIG = {
    * Analytics scripts load only after the visitor accepts analytics cookies.
    */
   analyticsToken: '',
+  /**
+   * Absolute origin for the AI reply API when it is hosted separately (e.g. Vercel).
+   * Leave empty to call same-origin `/api/ai-reply`. Public URL only — never an AI key.
+   */
+  aiReplyUrl,
+  /** Minutes without an admin reply before the AI may answer (when Away / off hours). */
+  aiFallbackMinutes: 3,
   /** The earliest delivery date is worked out in the shop's own time zone. */
   timeZone: 'Asia/Manila',
   /** "Only N left" shows at this stock level or lower. */

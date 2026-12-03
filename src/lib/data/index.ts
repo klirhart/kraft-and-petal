@@ -96,6 +96,45 @@ export const data: DataSource = {
     listOrders: true,
     updateOrderStatus: true,
   }),
+  chat: {
+    ...section('chat', {
+      getSettings: true,
+      setAdminOnline: true,
+      getOrCreateMine: true,
+      startGuest: true,
+      listMineMessages: true,
+      sendMessage: true,
+      requestHuman: true,
+      markRead: true,
+      setStatus: true,
+      listConversations: true,
+      subscribe: true,
+      subscribeInbox: true,
+      requestAiFallback: true,
+    }),
+    subscribe(conversationId, listener, guestKey) {
+      let unsubscribe: (() => void) | null = null
+      let cancelled = false
+      void loadBackend().then((source) => {
+        if (!cancelled) unsubscribe = source.chat.subscribe(conversationId, listener, guestKey)
+      })
+      return () => {
+        cancelled = true
+        unsubscribe?.()
+      }
+    },
+    subscribeInbox(listener) {
+      let unsubscribe: (() => void) | null = null
+      let cancelled = false
+      void loadBackend().then((source) => {
+        if (!cancelled) unsubscribe = source.chat.subscribeInbox(listener)
+      })
+      return () => {
+        cancelled = true
+        unsubscribe?.()
+      }
+    },
+  },
 }
 
 /** Restores the sample data. Does nothing when Supabase is in use. */

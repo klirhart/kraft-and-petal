@@ -75,6 +75,7 @@ test.describe('axe, color contrast included', () => {
       ['/admin/products', 'Products'],
       ['/admin/orders', 'Orders'],
       ['/admin/inventory', 'Inventory'],
+      ['/admin/messages', 'Messages'],
     ] as const) {
       await page.goto(path)
       await pageReady(page, heading)

@@ -6,7 +6,19 @@ import type { AuthError, PostgrestError, SupabaseClient, User } from '@supabase/
 import { IMAGE_UPLOAD } from '@/lib/config'
 import { DataError } from '@/lib/errors'
 import { PRODUCT_IMAGE_BUCKET } from '@/lib/images'
-import type { Order, OrderItem, Product, ProductImage, ProductInput, Profile, Session } from '@/types'
+import { SHOP_CONFIG } from '@/lib/config'
+import type {
+  ChatConversation,
+  ChatMessage,
+  ChatSettings,
+  Order,
+  OrderItem,
+  Product,
+  ProductImage,
+  ProductInput,
+  Profile,
+  Session,
+} from '@/types'
 import type { DataSource } from '../types'
 
 const PRODUCT_COLUMNS =
@@ -414,6 +426,250 @@ export function createSupabaseDataSource(supabase: SupabaseClient): DataSource {
           .select('id')
         if (error) throw fromPostgrest(error)
         requireAffected(data)
+      },
+    },
+
+    chat: {
+      async getSettings() {
+        const { data, error } = await supabase.from('shop_chat_settings').select('admin_online, updated_at').eq('id', 1).single()
+        if (error) throw fromPostgrest(error)
+        return data as ChatSettings
+      },
+
+      async setAdminOnline(online) {
+        const { data: userData } = await supabase.auth.getUser()
+        const { data, error } = await supabase
+          .from('shop_chat_settings')
+          .update({ admin_online: online, updated_at: new Date().toISOString(), updated_by: userData.user?.id ?? null })
+          .eq('id', 1)
+          .select('admin_online, updated_at')
+          .single()
+        if (error) throw fromPostgrest(error)
+        return data as ChatSettings
+      },
+
+      async getOrCreateMine(orderId = null) {
+        const { data: userData, error: userError } = await supabase.auth.getUser()
+        if (userError || !userData.user) throw new DataError('auth-required', 'Sign in to chat.')
+        const { data: existing, error: existingError } = await supabase
+          .from('chat_conversations')
+          .select('*')
+          .eq('customer_id', userData.user.id)
+          .neq('status', 'closed')
+          .order('created_at', { ascending: false })
+          .limit(1)
+        if (existingError) throw fromPostgrest(existingError)
+        if (existing?.[0]) return existing[0] as ChatConversation
+        const { data, error } = await supabase
+          .from('chat_conversations')
+          .insert({ customer_id: userData.user.id, order_id: orderId ?? null })
+          .select('*')
+          .single()
+        if (error) throw fromPostgrest(error)
+        return data as ChatConversation
+      },
+
+      async startGuest({ name, email, guestKey }) {
+        const { data, error } = await supabase.rpc('chat_start_guest', {
+          p_name: name,
+          p_email: email,
+          p_guest_key: guestKey,
+        })
+        if (error) throw fromPostgrest(error)
+        return data as ChatConversation
+      },
+
+      async listMineMessages(conversationId, guestKey = null) {
+        if (guestKey) {
+          const { data, error } = await supabase.rpc('chat_list_guest_messages', {
+            p_conversation_id: conversationId,
+            p_guest_key: guestKey,
+          })
+          if (error) throw fromPostgrest(error)
+          return (data ?? []) as ChatMessage[]
+        }
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .select('*')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: true })
+        if (error) throw fromPostgrest(error)
+        return (data ?? []) as ChatMessage[]
+      },
+
+      async sendMessage({ conversationId, body, asAdmin = false, guestKey = null }) {
+        if (guestKey && !asAdmin) {
+          const { data, error } = await supabase.rpc('chat_send_guest_message', {
+            p_conversation_id: conversationId,
+            p_guest_key: guestKey,
+            p_body: body,
+          })
+          if (error) throw fromPostgrest(error)
+          return data as ChatMessage
+        }
+        const { data: userData } = await supabase.auth.getUser()
+        if (!userData.user) throw new DataError('auth-required', 'Sign in to chat.')
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .insert({
+            conversation_id: conversationId,
+            sender_type: asAdmin ? 'admin' : 'customer',
+            sender_id: userData.user.id,
+            body: body.trim().slice(0, 2000),
+          })
+          .select('*')
+          .single()
+        if (error) throw fromPostgrest(error)
+        const { data: conversation } = await supabase
+          .from('chat_conversations')
+          .select('unread_admin, unread_customer, human_requested')
+          .eq('id', conversationId)
+          .single()
+        if (asAdmin) {
+          await supabase
+            .from('chat_conversations')
+            .update({
+              last_message_at: new Date().toISOString(),
+              ai_paused: true,
+              status: 'open',
+              unread_admin: 0,
+              unread_customer: (conversation?.unread_customer ?? 0) + 1,
+            })
+            .eq('id', conversationId)
+        } else {
+          await supabase
+            .from('chat_conversations')
+            .update({
+              last_message_at: new Date().toISOString(),
+              unread_admin: (conversation?.unread_admin ?? 0) + 1,
+              ...(conversation?.human_requested ? { status: 'waiting_admin' } : {}),
+            })
+            .eq('id', conversationId)
+        }
+        return data as ChatMessage
+      },
+
+      async requestHuman(conversationId, guestKey = null) {
+        if (guestKey) {
+          const { data, error } = await supabase.rpc('chat_request_human_guest', {
+            p_conversation_id: conversationId,
+            p_guest_key: guestKey,
+          })
+          if (error) throw fromPostgrest(error)
+          return data as ChatConversation
+        }
+        const { data, error } = await supabase
+          .from('chat_conversations')
+          .update({ human_requested: true, ai_paused: true, status: 'waiting_admin' })
+          .eq('id', conversationId)
+          .select('*')
+          .single()
+        if (error) throw fromPostgrest(error)
+        return data as ChatConversation
+      },
+
+      async markRead(conversationId, asAdmin, guestKey = null) {
+        if (guestKey && !asAdmin) {
+          const { error } = await supabase.rpc('chat_mark_read_guest', {
+            p_conversation_id: conversationId,
+            p_guest_key: guestKey,
+          })
+          if (error) throw fromPostgrest(error)
+          return
+        }
+        const field = asAdmin ? 'unread_admin' : 'unread_customer'
+        const { error } = await supabase
+          .from('chat_conversations')
+          .update({ [field]: 0 })
+          .eq('id', conversationId)
+        if (error) throw fromPostgrest(error)
+      },
+
+      async setStatus(conversationId, status) {
+        const { data, error } = await supabase
+          .from('chat_conversations')
+          .update({ status })
+          .eq('id', conversationId)
+          .select('*')
+          .single()
+        if (error) throw fromPostgrest(error)
+        return data as ChatConversation
+      },
+
+      async listConversations() {
+        const { data, error } = await supabase
+          .from('chat_conversations')
+          .select('*')
+          .order('last_message_at', { ascending: false })
+        if (error) throw fromPostgrest(error)
+        const rows = (data ?? []) as ChatConversation[]
+        const ids = rows.map((row) => row.customer_id).filter(Boolean) as string[]
+        let names = new Map<string, string>()
+        if (ids.length > 0) {
+          const profiles = await supabase.from('profiles').select('user_id, full_name').in('user_id', ids)
+          if (!profiles.error) {
+            names = new Map((profiles.data ?? []).map((profile) => [profile.user_id as string, profile.full_name as string]))
+          }
+        }
+        return rows.map((row) => ({
+          ...row,
+          customer_name: (row.customer_id && names.get(row.customer_id)) || row.guest_name,
+        }))
+      },
+
+      subscribe(conversationId, listener) {
+        const channel = supabase
+          .channel(`chat-${conversationId}`)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'chat_messages', filter: `conversation_id=eq.${conversationId}` },
+            () => listener(),
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'chat_conversations', filter: `id=eq.${conversationId}` },
+            () => listener(),
+          )
+          .subscribe()
+        return () => {
+          void supabase.removeChannel(channel)
+        }
+      },
+
+      subscribeInbox(listener) {
+        const channel = supabase
+          .channel('chat-inbox')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_conversations' }, () => listener())
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, () => listener())
+          .subscribe()
+        return () => {
+          void supabase.removeChannel(channel)
+        }
+      },
+
+      async requestAiFallback(conversationId, guestKey = null) {
+        const configured = SHOP_CONFIG.aiReplyUrl.trim().replace(/\/$/, '')
+        const url = configured
+          ? configured.endsWith('/api/ai-reply')
+            ? configured
+            : `${configured}/api/ai-reply`
+          : '/api/ai-reply'
+        const { data: sessionData } = await supabase.auth.getSession()
+        const token = sessionData.session?.access_token
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ conversationId, guestKey }),
+        })
+        if (response.status === 204) return null
+        if (!response.ok) {
+          const text = await response.text()
+          throw new DataError('network', text || 'The assistant could not reply.')
+        }
+        return (await response.json()) as ChatMessage
       },
     },
   }

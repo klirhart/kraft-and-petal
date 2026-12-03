@@ -29,7 +29,12 @@ function DashboardFrame() {
 
   return (
     <div className={styles.admin}>
-      <AdminNav ordersToConfirm={counts.ordersToConfirm} lowStock={counts.lowStock} onSignOut={() => void signOut()} />
+      <AdminNav
+        ordersToConfirm={counts.ordersToConfirm}
+        lowStock={counts.lowStock}
+        unreadMessages={counts.unreadMessages}
+        onSignOut={() => void signOut()}
+      />
       <div className={styles.adminContent}>
         <MainRegion>
           <Outlet />

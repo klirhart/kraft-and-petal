@@ -11,6 +11,9 @@ import { formatDate } from '@/lib/formatters'
 import { earliestDeliveryDate } from '@/lib/validators'
 import type {
   Category,
+  ChatConversation,
+  ChatMessage,
+  ChatSettings,
   Order,
   OrderItem,
   OrderStatus,
@@ -41,7 +44,7 @@ interface LocalUser {
 }
 
 interface LocalDb {
-  version: 2
+  version: 3
   users: LocalUser[]
   profiles: Profile[]
   categories: Category[]
@@ -51,6 +54,9 @@ interface LocalDb {
   order_items: OrderItem[]
   /** One-time keys of placed orders, so a repeated request creates nothing new. */
   order_requests?: { id: string; order_id: string; customer_id: string }[]
+  chat_settings: ChatSettings
+  chat_conversations: (ChatConversation & { guest_key?: string | null })[]
+  chat_messages: ChatMessage[]
 }
 
 export interface KeyValueStore {
@@ -70,7 +76,8 @@ export interface LocalDataSource extends DataSource {
   reset(): Promise<void>
 }
 
-const DB_KEY = 'kraft-petal.sample-db.v2'
+const DB_KEY = 'kraft-petal.sample-db.v3'
+const CHAT_EVENT = 'kraft-petal-chat'
 const SESSION_KEY = 'kraft-petal.sample-session.v1'
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -183,7 +190,7 @@ async function buildSampleDb(now: Date): Promise<LocalDb> {
   }
 
   return {
-    version: 2,
+    version: 3,
     users,
     profiles,
     categories: SAMPLE_CATEGORIES.map((category) => ({ ...category })),
@@ -191,6 +198,9 @@ async function buildSampleDb(now: Date): Promise<LocalDb> {
     product_images: SAMPLE_PRODUCT_IMAGES.map((image) => ({ ...image })),
     orders,
     order_items,
+    chat_settings: { admin_online: false, updated_at: now.toISOString() },
+    chat_conversations: [],
+    chat_messages: [],
   }
 }
 
@@ -205,8 +215,15 @@ function isLocalDb(value: unknown): value is LocalDb {
     'product_images',
     'orders',
     'order_items',
+    'chat_conversations',
+    'chat_messages',
   ]
-  return db.version === 2 && tables.every((table) => Array.isArray(db[table]))
+  return (
+    db.version === 3 &&
+    tables.every((table) => Array.isArray(db[table])) &&
+    typeof db.chat_settings === 'object' &&
+    db.chat_settings !== null
+  )
 }
 
 export function createLocalDataSource(options: LocalDataSourceOptions = {}): LocalDataSource {
@@ -214,7 +231,13 @@ export function createLocalDataSource(options: LocalDataSourceOptions = {}): Loc
   const latencyMs = options.latencyMs ?? 0
   const now = options.now ?? (() => new Date())
   const listeners = new Set<(session: Session | null) => void>()
+  const chatListeners = new Set<() => void>()
   let dbPromise: Promise<LocalDb> | null = null
+
+  function notifyChat(): void {
+    for (const listener of chatListeners) listener()
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHAT_EVENT))
+  }
 
   function save(db: LocalDb): void {
     try {
@@ -222,6 +245,7 @@ export function createLocalDataSource(options: LocalDataSourceOptions = {}): Loc
     } catch {
       // Storage full or blocked: the change still applies for this visit.
     }
+    notifyChat()
   }
 
   async function loadDb(): Promise<LocalDb> {
@@ -229,6 +253,7 @@ export function createLocalDataSource(options: LocalDataSourceOptions = {}): Loc
       // Drop the previous sample key so an old Plants/Workshops catalogue
       // cannot keep showing after the shop categories change.
       storage.removeItem('kraft-petal.sample-db.v1')
+      storage.removeItem('kraft-petal.sample-db.v2')
       const raw = storage.getItem(DB_KEY)
       if (raw) {
         const parsed: unknown = JSON.parse(raw)
@@ -701,6 +726,277 @@ export function createLocalDataSource(options: LocalDataSourceOptions = {}): Loc
         }
         order.status = status
         save(db)
+      },
+    },
+
+    chat: {
+      async getSettings() {
+        const db = await open()
+        return { ...db.chat_settings }
+      },
+
+      async setAdminOnline(online) {
+        const db = await open()
+        requireOperator(db)
+        db.chat_settings = { admin_online: online, updated_at: now().toISOString() }
+        save(db)
+        return { ...db.chat_settings }
+      },
+
+      async getOrCreateMine(orderId = null) {
+        const db = await open()
+        const session = requireSession(db)
+        let conversation = db.chat_conversations.find(
+          (entry) => entry.customer_id === session.userId && entry.status !== 'closed',
+        )
+        if (!conversation) {
+          conversation = {
+            id: newId(),
+            created_at: now().toISOString(),
+            customer_id: session.userId,
+            guest_name: null,
+            guest_email: null,
+            guest_key: null,
+            status: 'open',
+            assigned_to: null,
+            last_message_at: now().toISOString(),
+            unread_admin: 0,
+            unread_customer: 0,
+            order_id: orderId ?? null,
+            human_requested: false,
+            ai_paused: false,
+          }
+          db.chat_conversations.push(conversation)
+          save(db)
+        }
+        return { ...conversation }
+      },
+
+      async startGuest({ name, email, guestKey }) {
+        const db = await open()
+        const guest_name = name.trim().slice(0, LIMITS.fullName)
+        const guest_email = email.trim().toLowerCase()
+        if (!guest_name || !guest_email.includes('@') || guestKey.trim().length < 16) {
+          throw new DataError('invalid', 'Enter your name and a valid email to start a chat.')
+        }
+        let conversation = db.chat_conversations.find(
+          (entry) => entry.guest_key === guestKey && entry.status !== 'closed',
+        )
+        if (!conversation) {
+          conversation = {
+            id: newId(),
+            created_at: now().toISOString(),
+            customer_id: null,
+            guest_name,
+            guest_email,
+            guest_key: guestKey,
+            status: 'open',
+            assigned_to: null,
+            last_message_at: now().toISOString(),
+            unread_admin: 0,
+            unread_customer: 0,
+            order_id: null,
+            human_requested: false,
+            ai_paused: false,
+          }
+          db.chat_conversations.push(conversation)
+          save(db)
+        }
+        return { ...conversation }
+      },
+
+      async listMineMessages(conversationId, guestKey = null) {
+        const db = await open()
+        const conversation = db.chat_conversations.find((entry) => entry.id === conversationId)
+        if (!conversation) throw new DataError('not-found', 'That conversation no longer exists.')
+        const session = currentSession(db)
+        const allowed =
+          (session && (session.profile.role === 'operator' || conversation.customer_id === session.userId)) ||
+          (guestKey && conversation.guest_key === guestKey)
+        if (!allowed) throw new DataError('forbidden', 'You cannot open that conversation.')
+        return db.chat_messages
+          .filter((message) => message.conversation_id === conversationId)
+          .sort((a, b) => a.created_at.localeCompare(b.created_at))
+          .map((message) => ({ ...message }))
+      },
+
+      async sendMessage({ conversationId, body, asAdmin = false, guestKey = null }) {
+        const db = await open()
+        const conversation = db.chat_conversations.find((entry) => entry.id === conversationId)
+        if (!conversation) throw new DataError('not-found', 'That conversation no longer exists.')
+        if (conversation.status === 'closed') {
+          throw new DataError('invalid', 'This conversation is closed.')
+        }
+        const cleaned = body.trim().slice(0, 2000)
+        if (!cleaned) throw new DataError('invalid', 'Write a message before sending.')
+        const session = currentSession(db)
+        let sender_type: ChatMessage['sender_type'] = 'customer'
+        let sender_id: string | null = null
+        if (asAdmin) {
+          requireOperator(db)
+          sender_type = 'admin'
+          sender_id = session!.userId
+          conversation.ai_paused = true
+          conversation.status = 'open'
+          conversation.unread_customer += 1
+          conversation.unread_admin = 0
+        } else if (session && conversation.customer_id === session.userId) {
+          sender_id = session.userId
+          conversation.unread_admin += 1
+          if (conversation.human_requested) conversation.status = 'waiting_admin'
+        } else if (guestKey && conversation.guest_key === guestKey) {
+          conversation.unread_admin += 1
+          if (conversation.human_requested) conversation.status = 'waiting_admin'
+        } else {
+          throw new DataError('forbidden', 'You cannot send to that conversation.')
+        }
+        const message: ChatMessage = {
+          id: newId(),
+          created_at: now().toISOString(),
+          conversation_id: conversationId,
+          sender_type,
+          sender_id,
+          body: cleaned,
+          read_at: null,
+        }
+        db.chat_messages.push(message)
+        conversation.last_message_at = message.created_at
+        save(db)
+        return { ...message }
+      },
+
+      async requestHuman(conversationId, guestKey = null) {
+        const db = await open()
+        const conversation = db.chat_conversations.find((entry) => entry.id === conversationId)
+        if (!conversation) throw new DataError('not-found', 'That conversation no longer exists.')
+        const session = currentSession(db)
+        const allowed =
+          (session && conversation.customer_id === session.userId) ||
+          (guestKey && conversation.guest_key === guestKey)
+        if (!allowed) throw new DataError('forbidden', 'You cannot change that conversation.')
+        conversation.human_requested = true
+        conversation.ai_paused = true
+        conversation.status = 'waiting_admin'
+        save(db)
+        return { ...conversation }
+      },
+
+      async markRead(conversationId, asAdmin, guestKey = null) {
+        const db = await open()
+        const conversation = db.chat_conversations.find((entry) => entry.id === conversationId)
+        if (!conversation) return
+        const session = currentSession(db)
+        if (asAdmin) {
+          requireOperator(db)
+          conversation.unread_admin = 0
+        } else {
+          const allowed =
+            (session && conversation.customer_id === session.userId) ||
+            (guestKey && conversation.guest_key === guestKey)
+          if (!allowed) throw new DataError('forbidden', 'You cannot change that conversation.')
+          conversation.unread_customer = 0
+        }
+        const stamp = now().toISOString()
+        for (const message of db.chat_messages.filter((entry) => entry.conversation_id === conversationId)) {
+          if (asAdmin && message.sender_type === 'customer' && !message.read_at) message.read_at = stamp
+          if (!asAdmin && message.sender_type !== 'customer' && !message.read_at) message.read_at = stamp
+        }
+        save(db)
+      },
+
+      async setStatus(conversationId, status) {
+        const db = await open()
+        requireOperator(db)
+        const conversation = db.chat_conversations.find((entry) => entry.id === conversationId)
+        if (!conversation) throw new DataError('not-found', 'That conversation no longer exists.')
+        conversation.status = status
+        save(db)
+        return { ...conversation }
+      },
+
+      async listConversations() {
+        const db = await open()
+        requireOperator(db)
+        return [...db.chat_conversations]
+          .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))
+          .map((conversation) => {
+            const profile = db.profiles.find((entry) => entry.user_id === conversation.customer_id)
+            return {
+              ...conversation,
+              customer_name: profile?.full_name ?? conversation.guest_name,
+            }
+          })
+      },
+
+      subscribe(_conversationId, listener) {
+        chatListeners.add(listener)
+        const onWindow = () => listener()
+        const onStorage = (event: StorageEvent) => {
+          if (event.key === DB_KEY) listener()
+        }
+        if (typeof window !== 'undefined') {
+          window.addEventListener(CHAT_EVENT, onWindow)
+          window.addEventListener('storage', onStorage)
+        }
+        return () => {
+          chatListeners.delete(listener)
+          if (typeof window !== 'undefined') {
+            window.removeEventListener(CHAT_EVENT, onWindow)
+            window.removeEventListener('storage', onStorage)
+          }
+        }
+      },
+
+      subscribeInbox(listener) {
+        return this.subscribe('', listener)
+      },
+
+      async requestAiFallback(conversationId, guestKey = null) {
+        const db = await open()
+        const conversation = db.chat_conversations.find((entry) => entry.id === conversationId)
+        if (!conversation) return null
+        const session = currentSession(db)
+        const allowed =
+          (session && (session.profile.role === 'operator' || conversation.customer_id === session.userId)) ||
+          (guestKey && conversation.guest_key === guestKey)
+        if (!allowed) return null
+        const messages = db.chat_messages
+          .filter((message) => message.conversation_id === conversationId)
+          .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        const { shouldOfferAiReply, buildSampleAiReply } = await import('@/features/chat/aiRules')
+        if (
+          !shouldOfferAiReply({
+            settings: db.chat_settings,
+            conversation,
+            messages,
+            now: now(),
+          })
+        ) {
+          return null
+        }
+        const lastCustomer = [...messages].reverse().find((message) => message.sender_type === 'customer')
+        if (!lastCustomer) return null
+        const products = db.products.filter((product) => product.is_active).map((product) => product.name)
+        const reply = buildSampleAiReply(lastCustomer.body, products)
+        if (reply.flagHuman) {
+          conversation.human_requested = true
+          conversation.ai_paused = true
+          conversation.status = 'waiting_admin'
+        }
+        const message: ChatMessage = {
+          id: newId(),
+          created_at: now().toISOString(),
+          conversation_id: conversationId,
+          sender_type: 'ai',
+          sender_id: null,
+          body: reply.body,
+          read_at: null,
+        }
+        db.chat_messages.push(message)
+        conversation.last_message_at = message.created_at
+        conversation.unread_customer += 1
+        save(db)
+        return { ...message }
       },
     },
   }

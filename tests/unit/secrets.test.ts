@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { findSecrets, scanDirectory } from '../../scripts/check-secrets.ts'
 import { listFiles, read, repoRoot } from '../helpers/css'
 
-const PUBLIC_VARIABLES = ['VITE_SUPABASE_ANON_KEY', 'VITE_SUPABASE_URL']
+const PUBLIC_VARIABLES = ['VITE_AI_REPLY_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_SUPABASE_URL']
 const SECRET_MARKERS = [/service_role/i, /sb_secret_/i, /SUPABASE_DB_URL/, /BACKUP_PASSPHRASE/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/]
 
 const sourceFiles = listFiles('src', (name) => /\.(ts|tsx|css|html)$/.test(name))
